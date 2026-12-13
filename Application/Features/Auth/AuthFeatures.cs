@@ -14,25 +14,37 @@ namespace Application.Features.Auth;
 // ---------- Login: admin, cook and delivery with username + password; customers never sign in ----------
 public sealed record LoginCommand(LoginRequest Data, string? Device = null, string? Ip = null) : IRequest<LoginResponse>;
 
-public sealed class LoginHandler(IUserRepository users, IPasswordHasher hasher, IToken tokens, IUserSessionStore sessions)
+public sealed class LoginHandler(
+    IUserRepository users, IPasswordHasher hasher, IToken tokens, IUserSessionStore sessions, TimeProvider clock)
     : IRequestHandler<LoginCommand, LoginResponse>
 {
     public async Task<LoginResponse> Handle(LoginCommand cmd, CancellationToken ct)
     {
+        var now = clock.GetUtcNow().UtcDateTime;
         var username = cmd.Data.Username.Trim().ToLowerInvariant();
         var user = await users.GetByUsernameAsync(username, ct);
 
         // Same error for "not found", "customer", "inactive" or "wrong password": no information leaks.
-        if (user is null || !user.CanLogin || !hasher.Verify(cmd.Data.Password, user.PasswordHash!))
+        if (user is null || !user.CanLogin)
             throw new InvalidCredentialsException();
 
-        user.RegisterLogin();
+        if (user.IsLockedOut(now))
+            throw new BusinessRuleException(ErrorCodes.AuthLockedOut, "Too many failed attempts. Try again later.");
+
+        if (!hasher.Verify(cmd.Data.Password, user.PasswordHash!))
+        {
+            user.RegisterFailedLogin(now);
+            await users.SaveChangesAsync(ct);
+            throw new InvalidCredentialsException();
+        }
+
+        user.RegisterLogin(now);
         await users.SaveChangesAsync(ct);
 
         // A new sign-in creates its own session and never invalidates the user's other devices.
         var sessionId = Guid.NewGuid();
         var token = tokens.GenerateToken(user, sessionId);
-        await sessions.StartAsync(sessionId, user.Id, cmd.Device, cmd.Ip, token.ExpiresAt, ct);
+        await sessions.StartAsync(sessionId, user.Id, user.Role, cmd.Device, cmd.Ip, token.ExpiresAt, ct);
 
         return new LoginResponse(token.Token, token.ExpiresAt, UserResponse.From(user));
     }
@@ -71,12 +83,14 @@ public sealed class ChangeOwnPasswordHandler(IUserRepository users, IPasswordHas
 // ---------- Logout: one device ----------
 public sealed record LogoutCommand(int UserId, Guid SessionId) : IRequest;
 
-public sealed class LogoutHandler(IUserSessionStore sessions, IOrderEvents events)
+public sealed class LogoutHandler(
+    IUserSessionStore sessions, IOrderEvents events, ISessionConnectionRegistry connections)
     : IRequestHandler<LogoutCommand, Unit>
 {
     public async Task<Unit> Handle(LogoutCommand cmd, CancellationToken ct)
     {
         await sessions.RevokeAsync(cmd.UserId, cmd.SessionId, ct);
+        connections.AbortSession(cmd.UserId, cmd.SessionId);
         await events.SessionRevokedAsync(cmd.SessionId, ct);
         return Unit.Value;
     }

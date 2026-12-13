@@ -69,14 +69,25 @@ public sealed class GetReceiptHandler(IOrderRepository orders, IFileStorage file
 public sealed record ApprovePaymentCommand(int OrderId, int AdminId) : IRequest<OrderResponse>;
 
 public sealed class ApprovePaymentHandler(IOrderRepository orders,
+    IStoreSettingsRepository settingsRepo, IUnitOfWork unitOfWork,
     StoreStatusReader statusReader, IOrderEvents events, TimeProvider clock) : IRequestHandler<ApprovePaymentCommand, OrderResponse>
 {
     public async Task<OrderResponse> Handle(ApprovePaymentCommand cmd, CancellationToken ct)
     {
         var order = await OrderLookup.ByIdAsync(orders, cmd.OrderId, ct);
         var now = clock.GetUtcNow().UtcDateTime;
-        order.ApprovePayment(cmd.AdminId, now);
-        await orders.SaveChangesAsync(ct);
+
+        await unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            // Approving a transfer makes the order active, so it must consume a slot under the same lock
+            // as creation; otherwise the kitchen capacity could be exceeded.
+            var settings = await settingsRepo.GetForUpdateAsync(token);
+            if (settings.MaxActiveOrders > 0 && await orders.CountActiveAsync(token) >= settings.MaxActiveOrders)
+                throw new BusinessRuleException(ErrorCodes.StoreAtCapacity, "The store has reached its order capacity.");
+
+            order.ApprovePayment(cmd.AdminId, now);
+            await orders.SaveChangesAsync(token);
+        }, ct);
 
         var response = OrderResponse.From(order);
         await events.OrderConfirmedAsync(response, ct); // now the kitchen hears about it

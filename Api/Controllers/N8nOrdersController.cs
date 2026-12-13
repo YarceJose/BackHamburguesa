@@ -19,8 +19,11 @@ namespace Api.Controllers;
 public class N8nOrdersController(IMediator mediator) : ControllerBase
 {
     [HttpPost]
-    public async Task<ActionResult<OrderCreatedResponse>> Create(CreateOrderRequest request, CancellationToken ct) =>
-        Ok(await mediator.Send(new CreateOrderCommand(request), ct));
+    public async Task<ActionResult<OrderCreatedResponse>> Create(
+        CreateOrderRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct) =>
+        Ok(await mediator.Send(new CreateOrderCommand(request, idempotencyKey), ct));
 
     [HttpGet("{code}")]
     public async Task<ActionResult<PublicOrderResponse>> Track(string code, CancellationToken ct) =>

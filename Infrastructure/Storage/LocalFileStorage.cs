@@ -11,14 +11,23 @@ public sealed class StorageOptions
 }
 
 /// <summary>Saves uploads on disk under random names; only relative paths go to the database.</summary>
-public sealed class LocalFileStorage(IOptions<StorageOptions> options) : IFileStorage
+public sealed class LocalFileStorage : IFileStorage
 {
     private static readonly Dictionary<string, string> ContentTypes = new()
     {
         [".jpg"] = "image/jpeg", [".png"] = "image/png", [".webp"] = "image/webp", [".pdf"] = "application/pdf"
     };
 
-    private readonly string _root = Path.GetFullPath(options.Value.Root);
+    private readonly string _root;
+
+    public LocalFileStorage(IOptions<StorageOptions> options)
+    {
+        var configured = string.IsNullOrWhiteSpace(options.Value.Root) ? "data" : options.Value.Root;
+        _root = Path.GetFullPath(configured);
+        // Fail at startup (first resolution) instead of on the first upload if the disk is missing
+        // or read-only. On Render this must point at a mounted persistent disk (Storage__Root).
+        Directory.CreateDirectory(_root);
+    }
 
     public async Task<string> SaveAsync(Stream content, string folder, string extension, CancellationToken ct)
     {

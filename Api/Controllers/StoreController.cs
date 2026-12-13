@@ -32,7 +32,7 @@ public class StoreController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> ProductImage(int id, CancellationToken ct)
     {
         var file = await mediator.Send(new GetProductImageQuery(id), ct);
-        return File(file.Content, file.ContentType);
+        return SecureFiles.Inline(this, file, cacheable: true);
     }
 
     /// <summary>Active delivery sectors (veredas, barrios). The customer can also write "Otro".</summary>
@@ -53,7 +53,7 @@ public class StoreController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> PaymentQr(int id, CancellationToken ct)
     {
         var file = await mediator.Send(new GetPaymentQrQuery(id), ct);
-        return File(file.Content, file.ContentType);
+        return SecureFiles.Inline(this, file, cacheable: true);
     }
 
     // ---------- Admin ----------

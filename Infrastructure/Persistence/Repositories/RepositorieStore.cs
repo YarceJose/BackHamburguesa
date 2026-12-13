@@ -32,6 +32,21 @@ public class StoreSettingsRepository(AppDBContext context) : IStoreSettingsRepos
         return settings;
     }
 
+    public async Task<StoreSettings> GetForUpdateAsync(CancellationToken ct)
+    {
+        // Row-level lock on the singleton row: every capacity-sensitive write queues behind it,
+        // so two concurrent requests can never both read the same free slot.
+        var settings = await context.StoreSettings
+            .FromSqlRaw("SELECT * FROM \"StoreSettings\" WHERE \"Id\" = {0} FOR UPDATE", StoreSettings.SingletonId)
+            .FirstOrDefaultAsync(ct);
+        if (settings is not null) return settings;
+
+        settings = StoreSettings.CreateDefault();
+        context.StoreSettings.Add(settings);
+        await context.SaveChangesAsync(ct);
+        return settings;
+    }
+
     public Task SaveChangesAsync(CancellationToken ct) => context.SaveChangesAsync(ct);
 }
 

@@ -24,15 +24,18 @@ public class OrdersController(IMediator mediator) : ControllerBase
     [AllowAnonymous, EnableRateLimiting(RateLimits.Orders)]
     [ProducesResponseType<OrderCreatedResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<OrderCreatedResponse>> Create(CreateOrderRequest request, CancellationToken ct)
+    public async Task<ActionResult<OrderCreatedResponse>> Create(
+        CreateOrderRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
     {
-        var created = await mediator.Send(new CreateOrderCommand(request), ct);
+        var created = await mediator.Send(new CreateOrderCommand(request, idempotencyKey), ct);
         return CreatedAtAction(nameof(Track), new { code = created.Code }, created);
     }
 
     /// <summary>Order status for the customer, by its public code.</summary>
     [HttpGet("track/{code}")]
-    [AllowAnonymous]
+    [AllowAnonymous, EnableRateLimiting(RateLimits.Tracking)]
     [ProducesResponseType<PublicOrderResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PublicOrderResponse>> Track(string code, CancellationToken ct) =>
         Ok(await mediator.Send(new TrackOrderQuery(code), ct));
@@ -86,7 +89,7 @@ public class OrdersController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Receipt(int id, CancellationToken ct)
     {
         var file = await mediator.Send(new GetReceiptQuery(id), ct);
-        return File(file.Content, file.ContentType);
+        return SecureFiles.Inline(this, file, cacheable: false);
     }
 
     /// <summary>Payment checked against the bank: the order goes to the kitchen.</summary>

@@ -23,12 +23,14 @@ public sealed record StoreSettingsDto(
     [Range(0, 1000)] int MaxActiveOrders,
     [Range(1, 480)] int AlertAfterMinutes,
     [Range(1, 240)] int EscalateAfterMinutes,
-    [Range(5, 240)] int PaymentTimeoutMinutes)
+    [Range(5, 240)] int PaymentTimeoutMinutes,
+    [Range(0, 1000)] int MaxConcurrentUsers = 0)
 {
     public static StoreSettingsDto From(StoreSettings s) => new(
         s.IsOpen, s.OpensAt, s.ClosesAt, s.OpenDaySet.OrderBy(d => d).ToList(),
         s.BasePrepMinutes, s.OrdersBeforeDelay, s.ExtraMinutesPerOrder,
-        s.MaxActiveOrders, s.AlertAfterMinutes, s.EscalateAfterMinutes, s.PaymentTimeoutMinutes);
+        s.MaxActiveOrders, s.AlertAfterMinutes, s.EscalateAfterMinutes, s.PaymentTimeoutMinutes,
+        s.MaxConcurrentUsers);
 }
 
 public sealed record PaymentAccountResponse(

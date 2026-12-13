@@ -4,16 +4,16 @@ using Domain.Entities;
 namespace Application.Features.Users;
 
 /// <summary>
-/// Call after saving a user whose security stamp changed: refreshes the cache (their tokens stop working
-/// right away), revokes every stored session and tells their open screens to sign out.
+/// Call after saving a user whose security stamp changed: revokes every stored session and tells their
+/// open screens to sign out. The database is the source of truth for the stamp, so every instance sees it.
 /// </summary>
-public sealed class UserSessions(IUserSessionStamps stamps, IUserSessionStore sessions, IOrderEvents events)
+public sealed class UserSessions(IUserSessionStore sessions, IOrderEvents events, ISessionConnectionRegistry connections)
 {
     public async Task RevokeIfChangedAsync(User user, string previousStamp, CancellationToken ct)
     {
         if (user.SecurityStamp == previousStamp) return;
-        stamps.Set(user.Id, user.SecurityStamp);
         await sessions.RevokeAllAsync(user.Id, ct);
+        connections.AbortUser(user.Id);
         await events.UserSessionRevokedAsync(user.Id, ct);
     }
 
@@ -25,6 +25,9 @@ public sealed class UserSessions(IUserSessionStamps stamps, IUserSessionStore se
     {
         var revoked = await sessions.RevokeOthersAsync(userId, currentSessionId, ct);
         foreach (var sessionId in revoked)
+        {
+            connections.AbortSession(userId, sessionId);
             await events.SessionRevokedAsync(sessionId, ct);
+        }
     }
 }

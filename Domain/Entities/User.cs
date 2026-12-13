@@ -23,6 +23,15 @@ public sealed partial class User
     public DateTime? LastLoginAt { get; private set; }
     public DateTime? DeletedAt { get; private set; }
 
+    // ---------- Sign-in lockout (brute-force protection) ----------
+    public const int MaxFailedLoginAttempts = 5;
+    public static readonly TimeSpan FailedLoginWindow = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+
+    public int FailedLoginCount { get; private set; }
+    public DateTime? LastFailedLoginAt { get; private set; }
+    public DateTime? LockoutUntil { get; private set; }
+
     /// <summary>
     /// Random value copied into every JWT. It changes when the user is deactivated, gets a new password
     /// or a new role, which invalidates all their open sessions at once.
@@ -83,9 +92,37 @@ public sealed partial class User
         Touch();
     }
 
-    public void RegisterLogin()
+    public bool IsLockedOut(DateTime utcNow) => LockoutUntil is { } until && until > utcNow;
+
+    /// <summary>A successful sign-in clears any failed-attempt counters.</summary>
+    public void RegisterLogin(DateTime utcNow)
     {
-        LastLoginAt = DateTime.UtcNow;
+        LastLoginAt = utcNow;
+        ResetFailedLogins();
+    }
+
+    public void RegisterLogin() => RegisterLogin(DateTime.UtcNow);
+
+    /// <summary>
+    /// Counts a wrong password. Attempts outside the sliding window start a new count; when the
+    /// threshold is reached the account is locked for <see cref="LockoutDuration"/>.
+    /// </summary>
+    public void RegisterFailedLogin(DateTime utcNow)
+    {
+        if (LastFailedLoginAt is null || utcNow - LastFailedLoginAt.Value > FailedLoginWindow)
+            FailedLoginCount = 0;
+
+        FailedLoginCount++;
+        LastFailedLoginAt = utcNow;
+        if (FailedLoginCount >= MaxFailedLoginAttempts)
+            LockoutUntil = utcNow.Add(LockoutDuration);
+    }
+
+    public void ResetFailedLogins()
+    {
+        FailedLoginCount = 0;
+        LastFailedLoginAt = null;
+        LockoutUntil = null;
     }
 
     public void Deactivate()

@@ -11,6 +11,8 @@ public static class ErrorCodes
     public const string InvalidCredentials = "auth.invalid_credentials";
     public const string WrongCurrentPassword = "auth.wrong_current_password";
     public const string Forbidden = "auth.forbidden";
+    public const string AuthLockedOut = "auth.locked_out";
+    public const string SessionLimitReached = "auth.session_limit_reached";
 
     public const string UserNotFound = "user.not_found";
     public const string UserNameRequired = "user.name_required";
@@ -47,6 +49,9 @@ public static class ErrorCodes
     public const string OrderCashTooLow = "order.cash_too_low";
     public const string OrderNotTransfer = "order.not_transfer";
     public const string ReceiptInvalid = "order.receipt_invalid";
+    public const string ReceiptLocked = "order.receipt_locked";
+    public const string OrderConcurrencyConflict = "order.concurrency_conflict";
+    public const string OrderIdempotencyKeyInvalid = "order.idempotency_key_invalid";
 
     public const string PaymentAccountInvalid = "payment_account.invalid";
     public const string PaymentAccountNotFound = "payment_account.not_found";

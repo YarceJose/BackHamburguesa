@@ -42,6 +42,9 @@ public static class DependencyInjection
         services.AddScoped<IStoreSettingsRepository, StoreSettingsRepository>();
         services.AddScoped<IPaymentAccountRepository, PaymentAccountRepository>();
 
+        // Explicit transaction boundary (shared scoped DbContext)
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
+
         // Clock (injectable so time rules can be tested)
         services.AddSingleton(TimeProvider.System);
 
@@ -60,9 +63,9 @@ public static class DependencyInjection
             .ValidateOnStart();
         services.AddSingleton<IToken, JwtTokenService>();
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
-        services.AddSingleton<ISessionRevocation, SessionRevocationCache>();
-        services.AddSingleton<IUserSessionStamps, UserSessionStampCache>();
-        services.AddSingleton<UserSessionCache>();
+        // Database-backed (not per-instance) so every replica sees revocations and stamp changes at once.
+        services.AddScoped<ISessionRevocation, SessionRevocationStore>();
+        services.AddScoped<IUserSessionStamps, UserSessionStampStore>();
         services.AddScoped<IUserSessionStore, UserSessionStore>();
 
         return services;
