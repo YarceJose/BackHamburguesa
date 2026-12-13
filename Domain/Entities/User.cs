@@ -72,10 +72,14 @@ public sealed partial class User
         Touch();
     }
 
-    public void ChangePassword(string newPasswordHash)
+    /// <summary>
+    /// Changes the password. By default it rotates the stamp and signs the user out everywhere;
+    /// pass <paramref name="rotateStamp"/> = false when only the other devices must be signed out.
+    /// </summary>
+    public void ChangePassword(string newPasswordHash, bool rotateStamp = true)
     {
         PasswordHash = newPasswordHash;
-        RotateSecurityStamp();
+        if (rotateStamp) RotateSecurityStamp();
         Touch();
     }
 

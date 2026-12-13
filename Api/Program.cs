@@ -167,14 +167,28 @@ public partial class Program
                             }
 
                             // The user was deactivated or got a new password/role after this token was issued
-                            var stamps = services.GetRequiredService<IUserSessionStamps>();
+                            var userIdValue = claims?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
                             var tokenStamp = claims?.FindFirst(SessionClaims.Stamp)?.Value;
-                            if (!int.TryParse(claims?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId)
+                            var sessionIdValue = claims?.FindFirst(SessionClaims.SessionId)?.Value;
+                            if (!int.TryParse(userIdValue, out var userId)
                                 || tokenStamp is null
-                                || tokenStamp != await stamps.GetAsync(userId, context.HttpContext.RequestAborted))
+                                || !Guid.TryParse(sessionIdValue, out var sessionId))
                             {
                                 context.Fail("Session no longer valid.");
+                                return;
                             }
+
+                            var stamps = services.GetRequiredService<IUserSessionStamps>();
+                            if (tokenStamp != await stamps.GetAsync(userId, context.HttpContext.RequestAborted))
+                            {
+                                context.Fail("Session no longer valid.");
+                                return;
+                            }
+
+                            // Only this device was signed out (logout or another device changed the password)
+                            var sessions = services.GetRequiredService<IUserSessionStore>();
+                            if (!await sessions.IsActiveAsync(userId, sessionId, context.HttpContext.RequestAborted))
+                                context.Fail("Session no longer valid.");
                         }
                     };
                 })
@@ -257,6 +271,14 @@ public partial class Program
                     options.RoutePrefix = "swagger";
                 });
             }
+
+            var configuredKey = builder.Configuration["Jwt:Key"];
+
+            Log.Information(
+                "JWT diagnostic: Configuration key exists: {Exists}, Length: {Length}",
+                !string.IsNullOrWhiteSpace(configuredKey),
+                configuredKey?.Length ?? 0
+            );
 
             app.UseCors(FrontCorsPolicy);
             app.UseRateLimiter();

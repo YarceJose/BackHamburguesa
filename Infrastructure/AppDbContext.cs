@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Domain.Entities;
+using Infrastructure.Persistence.Entities;
 namespace Infrastructure.Persistence;
 public class AppDBContext : DbContext
 {
@@ -13,6 +14,7 @@ public class AppDBContext : DbContext
     public DbSet<Sector> Sectors => Set<Sector>();
     public DbSet<StoreSettings> StoreSettings => Set<StoreSettings>();
     public DbSet<PaymentAccount> PaymentAccounts => Set<PaymentAccount>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDBContext).Assembly);

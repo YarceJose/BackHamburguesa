@@ -23,4 +23,6 @@ public interface IOrderEvents
     Task StaffSessionsRevokedAsync(CancellationToken ct);
     /// <summary>One user was deactivated or got a new password/role: their screens must sign out.</summary>
     Task UserSessionRevokedAsync(int userId, CancellationToken ct);
+    /// <summary>One device was signed out: only that screen must sign out. Default is a no-op.</summary>
+    Task SessionRevokedAsync(Guid sessionId, CancellationToken ct) => Task.CompletedTask;
 }
