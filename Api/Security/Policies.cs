@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Domain.Enums;
+using Infrastructure.Security;
 using Microsoft.IdentityModel.JsonWebTokens;
 
 namespace Api.Security;
@@ -19,6 +20,11 @@ public static class Policies
         int.TryParse(user.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? user.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
             ? id
             : throw new UnauthorizedAccessException("Token has no user id.");
+
+    public static Guid GetSessionId(this ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue(SessionClaims.SessionId), out var id)
+            ? id
+            : throw new UnauthorizedAccessException("Token has no session id.");
 
     public static UserRole GetRole(this ClaimsPrincipal user) =>
         Enum.TryParse<UserRole>(user.FindFirstValue("role"), out var role)

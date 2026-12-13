@@ -12,7 +12,7 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : IToken
 {
     private readonly JwtOptions _options = options.Value;
 
-    public AccessToken GenerateToken(User user)
+    public AccessToken GenerateToken(User user, Guid sessionId)
     {
         var expiresAt = DateTime.UtcNow.AddMinutes(_options.ExpirationMinutes);
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Key));
@@ -31,10 +31,14 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : IToken
                 new Claim(JwtRegisteredClaimNames.PreferredUsername, user.Username ?? string.Empty),
                 new Claim("role", user.Role.ToString()),
                 new Claim(SessionClaims.Stamp, user.SecurityStamp),
+                new Claim(SessionClaims.SessionId, sessionId.ToString()),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
             ])
         };
 
         return new AccessToken(new JsonWebTokenHandler().CreateToken(descriptor), expiresAt);
     }
+
+    [Obsolete("Use GenerateToken(user, sessionId) so the session can be revoked per device.")]
+    public AccessToken GenerateToken(User user) => GenerateToken(user, Guid.NewGuid());
 }

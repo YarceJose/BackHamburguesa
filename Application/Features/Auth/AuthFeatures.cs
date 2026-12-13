@@ -1,3 +1,4 @@
+using Application.Abstractions;
 using Application.DTOs.Auth;
 using Application.DTOs.Users;
 using Application.Exceptions;
@@ -11,9 +12,9 @@ using Domain.Errors;
 namespace Application.Features.Auth;
 
 // ---------- Login: admin, cook and delivery with username + password; customers never sign in ----------
-public sealed record LoginCommand(LoginRequest Data) : IRequest<LoginResponse>;
+public sealed record LoginCommand(LoginRequest Data, string? Device = null, string? Ip = null) : IRequest<LoginResponse>;
 
-public sealed class LoginHandler(IUserRepository users, IPasswordHasher hasher, IToken tokens)
+public sealed class LoginHandler(IUserRepository users, IPasswordHasher hasher, IToken tokens, IUserSessionStore sessions)
     : IRequestHandler<LoginCommand, LoginResponse>
 {
     public async Task<LoginResponse> Handle(LoginCommand cmd, CancellationToken ct)
@@ -28,7 +29,11 @@ public sealed class LoginHandler(IUserRepository users, IPasswordHasher hasher, 
         user.RegisterLogin();
         await users.SaveChangesAsync(ct);
 
-        var token = tokens.GenerateToken(user);
+        // A new sign-in creates its own session and never invalidates the user's other devices.
+        var sessionId = Guid.NewGuid();
+        var token = tokens.GenerateToken(user, sessionId);
+        await sessions.StartAsync(sessionId, user.Id, cmd.Device, cmd.Ip, token.ExpiresAt, ct);
+
         return new LoginResponse(token.Token, token.ExpiresAt, UserResponse.From(user));
     }
 }
@@ -43,7 +48,7 @@ public sealed class GetProfileHandler(UserGuard guard) : IRequestHandler<GetProf
 }
 
 // ---------- Change own password ----------
-public sealed record ChangeOwnPasswordCommand(int UserId, ChangePasswordRequest Data) : IRequest;
+public sealed record ChangeOwnPasswordCommand(int UserId, Guid SessionId, ChangePasswordRequest Data) : IRequest;
 
 public sealed class ChangeOwnPasswordHandler(IUserRepository users, IPasswordHasher hasher, UserGuard guard, UserSessions sessions)
     : IRequestHandler<ChangeOwnPasswordCommand, Unit>
@@ -55,10 +60,41 @@ public sealed class ChangeOwnPasswordHandler(IUserRepository users, IPasswordHas
         if (!user.CanLogin || !hasher.Verify(cmd.Data.CurrentPassword, user.PasswordHash!))
             throw new BusinessRuleException(ErrorCodes.WrongCurrentPassword, "The current password is incorrect.");
 
-        var stamp = user.SecurityStamp;
-        user.ChangePassword(hasher.Hash(cmd.Data.NewPassword));
+        // Keep this device signed in: do not rotate the stamp, revoke the other sessions instead.
+        user.ChangePassword(hasher.Hash(cmd.Data.NewPassword), rotateStamp: false);
         await users.SaveChangesAsync(ct);
-        await sessions.RevokeIfChangedAsync(user, stamp, ct); // other devices sign out; this one signs in again
+        await sessions.RevokeOtherSessionsAsync(user.Id, cmd.SessionId, ct);
+        return Unit.Value;
+    }
+}
+
+// ---------- Logout: one device ----------
+public sealed record LogoutCommand(int UserId, Guid SessionId) : IRequest;
+
+public sealed class LogoutHandler(IUserSessionStore sessions, IOrderEvents events)
+    : IRequestHandler<LogoutCommand, Unit>
+{
+    public async Task<Unit> Handle(LogoutCommand cmd, CancellationToken ct)
+    {
+        await sessions.RevokeAsync(cmd.UserId, cmd.SessionId, ct);
+        await events.SessionRevokedAsync(cmd.SessionId, ct);
+        return Unit.Value;
+    }
+}
+
+// ---------- Logout: every device ----------
+public sealed record LogoutAllCommand(int UserId) : IRequest;
+
+public sealed class LogoutAllHandler(UserGuard guard, IUserRepository users, UserSessions sessions)
+    : IRequestHandler<LogoutAllCommand, Unit>
+{
+    public async Task<Unit> Handle(LogoutAllCommand cmd, CancellationToken ct)
+    {
+        var user = await guard.FindAsync(cmd.UserId, ct);
+        var stamp = user.SecurityStamp;
+        user.RotateSecurityStamp();
+        await users.SaveChangesAsync(ct);
+        await sessions.RevokeIfChangedAsync(user, stamp, ct); // every device signs out, this one too
         return Unit.Value;
     }
 }

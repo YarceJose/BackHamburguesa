@@ -68,6 +68,9 @@ public sealed class OrderEventsPublisher(IHubContext<OrdersHub> hub, N8nWebhook 
     public Task UserSessionRevokedAsync(int userId, CancellationToken ct) =>
         PushAsync([OrdersHub.UserGroup(userId)], "sessionRevoked", new { at = DateTime.UtcNow }, ct);
 
+    public Task SessionRevokedAsync(Guid sessionId, CancellationToken ct) =>
+        PushAsync([OrdersHub.SessionGroup(sessionId)], "sessionRevoked", new { sessionId, at = DateTime.UtcNow }, ct);
+
     private async Task PushAsync(IReadOnlyList<string> groups, string method, object payload, CancellationToken ct)
     {
         try

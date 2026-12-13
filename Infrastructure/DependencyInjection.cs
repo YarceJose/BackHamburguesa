@@ -62,6 +62,8 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<ISessionRevocation, SessionRevocationCache>();
         services.AddSingleton<IUserSessionStamps, UserSessionStampCache>();
+        services.AddSingleton<UserSessionCache>();
+        services.AddScoped<IUserSessionStore, UserSessionStore>();
 
         return services;
     }

@@ -21,7 +21,9 @@ public class AuthController(IMediator mediator) : ControllerBase
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<LoginResponse>> Login(LoginRequest request, CancellationToken ct) =>
-        Ok(await mediator.Send(new LoginCommand(request), ct));
+        Ok(await mediator.Send(
+            new LoginCommand(request, Request.Headers.UserAgent.ToString(), HttpContext.Connection.RemoteIpAddress?.ToString()),
+            ct));
 
     /// <summary>Current user's profile.</summary>
     [HttpGet("me")]
@@ -36,7 +38,29 @@ public class AuthController(IMediator mediator) : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
     {
-        await mediator.Send(new ChangeOwnPasswordCommand(User.GetUserId(), request), ct);
+        await mediator.Send(new ChangeOwnPasswordCommand(User.GetUserId(), User.GetSessionId(), request), ct);
+        return NoContent();
+    }
+
+    /// <summary>Signs out this device only; the user's other sessions stay signed in.</summary>
+    [HttpPost("logout")]
+    [Authorize(Policy = Policies.Staff)]
+    [EnableRateLimiting(RateLimits.Auth)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(CancellationToken ct)
+    {
+        await mediator.Send(new LogoutCommand(User.GetUserId(), User.GetSessionId()), ct);
+        return NoContent();
+    }
+
+    /// <summary>Signs out every device of the current user, including this one.</summary>
+    [HttpPost("logout-all")]
+    [Authorize(Policy = Policies.Staff)]
+    [EnableRateLimiting(RateLimits.Auth)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> LogoutAll(CancellationToken ct)
+    {
+        await mediator.Send(new LogoutAllCommand(User.GetUserId()), ct);
         return NoContent();
     }
 }
