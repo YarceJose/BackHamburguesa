@@ -1,5 +1,7 @@
+using Application.Exceptions;
 using Domain.Entities;
 using Domain.Enums;
+using Domain.Errors;
 using Domain.Interfaces;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +21,9 @@ public class OrderRepository(AppDBContext context) : IOrderRepository
 
     public Task<Order?> GetByCodeAsync(string code, CancellationToken ct) => WithItems.FirstOrDefaultAsync(o => o.Code == code, ct);
 
+    public Task<Order?> GetByIdempotencyKeyAsync(string idempotencyKey, CancellationToken ct) =>
+        WithItems.FirstOrDefaultAsync(o => o.IdempotencyKey == idempotencyKey, ct);
+
     public Task<bool> CodeExistsAsync(string code, CancellationToken ct) => context.Orders.AnyAsync(o => o.Code == code, ct);
 
     public Task<List<Order>> GetOpenAsync(CancellationToken ct) =>
@@ -33,5 +38,18 @@ public class OrderRepository(AppDBContext context) : IOrderRepository
 
     public async Task AddAsync(Order order, CancellationToken ct) => await context.Orders.AddAsync(order, ct);
 
-    public Task SaveChangesAsync(CancellationToken ct) => context.SaveChangesAsync(ct);
+    public async Task SaveChangesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The order's xmin changed after it was loaded: another request won the race.
+            // Never silently overwrite it; the caller turns this into a 409 so the client reloads.
+            throw new ConcurrencyException(ErrorCodes.OrderConcurrencyConflict,
+                "The order was changed by someone else. Reload it and try again.");
+        }
+    }
 }

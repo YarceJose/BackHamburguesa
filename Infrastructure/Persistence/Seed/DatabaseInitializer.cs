@@ -1,4 +1,3 @@
-using Application.Abstractions;
 using Domain.Entities;
 using Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -36,9 +35,6 @@ public static class DatabaseInitializer
             db.StoreSettings.Add(settings);
             await db.SaveChangesAsync(ct);
         }
-        // Tokens issued before the last "Cerrar jornada" stay invalid after a restart
-        sp.GetRequiredService<ISessionRevocation>().Set(settings.StaffSessionsRevokedAt);
-
         if (!await db.Users.AnyAsync(u => u.Role == UserRole.Admin && u.IsActive, ct))
             logger.LogWarning("No active admin exists. Create one with: docker compose exec -it api dotnet Api.dll create-admin --username admin");
 

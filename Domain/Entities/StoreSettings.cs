@@ -32,6 +32,12 @@ public sealed class StoreSettings
     /// <summary>With this many confirmed active orders the store stops taking new ones. 0 = no limit.</summary>
     public int MaxActiveOrders { get; private set; } = 20;
 
+    /// <summary>
+    /// Global simultaneous staff-user limit across all devices and instances. The same user counts once
+    /// no matter how many devices they use; admins are always exempt. 0 = no limit.
+    /// </summary>
+    public int MaxConcurrentUsers { get; private set; } = 0;
+
     // ---------- Alerts ----------
     /// <summary>Single soft alert to kitchen and delivery when a confirmed order has not been picked up after these minutes.</summary>
     public int AlertAfterMinutes { get; private set; } = 30;
@@ -55,7 +61,8 @@ public sealed class StoreSettings
 
     public void Update(bool isOpen, TimeOnly opensAt, TimeOnly closesAt, IEnumerable<DayOfWeek> openDays,
         int basePrepMinutes, int ordersBeforeDelay, int extraMinutesPerOrder, int maxActiveOrders,
-        int alertAfterMinutes, int escalateAfterMinutes, int paymentTimeoutMinutes, DateTime now)
+        int alertAfterMinutes, int escalateAfterMinutes, int paymentTimeoutMinutes, DateTime now,
+        int maxConcurrentUsers = 0)
     {
         var days = openDays.Distinct().OrderBy(d => d).ToList();
         Require(opensAt != closesAt, "Opening and closing times must be different.");
@@ -64,6 +71,7 @@ public sealed class StoreSettings
         Require(ordersBeforeDelay is >= 1 and <= 500, "Orders before delay must be between 1 and 500.");
         Require(extraMinutesPerOrder is >= 0 and <= 120, "Extra minutes per order must be between 0 and 120.");
         Require(maxActiveOrders is >= 0 and <= 1000, "Max active orders must be between 0 and 1000.");
+        Require(maxConcurrentUsers is >= 0 and <= 1000, "Max concurrent users must be between 0 and 1000.");
         Require(alertAfterMinutes is >= 1 and <= 480, "Alert time must be between 1 and 480 minutes.");
         Require(escalateAfterMinutes is >= 1 and <= 240, "Escalation time must be between 1 and 240 minutes.");
         Require(paymentTimeoutMinutes is >= 5 and <= 240, "Payment timeout must be between 5 and 240 minutes.");
@@ -76,6 +84,7 @@ public sealed class StoreSettings
         OrdersBeforeDelay = ordersBeforeDelay;
         ExtraMinutesPerOrder = extraMinutesPerOrder;
         MaxActiveOrders = maxActiveOrders;
+        MaxConcurrentUsers = maxConcurrentUsers;
         AlertAfterMinutes = alertAfterMinutes;
         EscalateAfterMinutes = escalateAfterMinutes;
         PaymentTimeoutMinutes = paymentTimeoutMinutes;

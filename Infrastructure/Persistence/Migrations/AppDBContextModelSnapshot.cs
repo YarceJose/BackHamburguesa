@@ -76,6 +76,10 @@ namespace Infrastructure.Persistence.Migrations
                     b.Property<int>("EstimatedMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTime?>("LeftKitchenAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -126,6 +130,12 @@ namespace Infrastructure.Persistence.Migrations
                     b.Property<decimal>("Total")
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
@@ -138,6 +148,10 @@ namespace Infrastructure.Persistence.Migrations
                     b.HasIndex("CustomerPhone");
 
                     b.HasIndex("DeliveryUserId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.HasIndex("SectorId");
 
@@ -323,6 +337,9 @@ namespace Infrastructure.Persistence.Migrations
                     b.Property<int>("MaxActiveOrders")
                         .HasColumnType("integer");
 
+                    b.Property<int>("MaxConcurrentUsers")
+                        .HasColumnType("integer");
+
                     b.Property<string>("OpenDays")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -366,6 +383,9 @@ namespace Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("integer");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -374,7 +394,13 @@ namespace Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("LastFailedLoginAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LockoutUntil")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PasswordHash")

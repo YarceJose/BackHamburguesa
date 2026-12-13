@@ -1,6 +1,7 @@
 using Application.Abstractions;
 using Application.DTOs.Store;
 using Application.Mediator;
+using Domain.Enums;
 using Domain.Interfaces;
 using Domain.Services;
 
@@ -56,7 +57,7 @@ public sealed class UpdateStoreSettingsHandler(
         var settings = await settingsRepo.GetAsync(ct);
         settings.Update(d.IsOpen, d.OpensAt, d.ClosesAt, d.OpenDays, d.BasePrepMinutes, d.OrdersBeforeDelay,
             d.ExtraMinutesPerOrder, d.MaxActiveOrders, d.AlertAfterMinutes, d.EscalateAfterMinutes,
-            d.PaymentTimeoutMinutes, clock.GetUtcNow().UtcDateTime);
+            d.PaymentTimeoutMinutes, clock.GetUtcNow().UtcDateTime, d.MaxConcurrentUsers);
         await settingsRepo.SaveChangesAsync(ct);
 
         await events.StoreStatusChangedAsync(await reader.ReadAsync(ct), ct);
@@ -69,7 +70,8 @@ public sealed class UpdateStoreSettingsHandler(
 public sealed record CloseDayCommand : IRequest<StoreStatusResponse>;
 
 public sealed class CloseDayHandler(
-    IStoreSettingsRepository settingsRepo, StoreStatusReader reader, ISessionRevocation revocation, IOrderEvents events, TimeProvider clock)
+    IStoreSettingsRepository settingsRepo, StoreStatusReader reader, IUserSessionStore sessions,
+    ISessionConnectionRegistry connections, IOrderEvents events, TimeProvider clock)
     : IRequestHandler<CloseDayCommand, StoreStatusResponse>
 {
     public async Task<StoreStatusResponse> Handle(CloseDayCommand cmd, CancellationToken ct)
@@ -77,7 +79,10 @@ public sealed class CloseDayHandler(
         var settings = await settingsRepo.GetAsync(ct);
         settings.CloseDay(clock.GetUtcNow().UtcDateTime);
         await settingsRepo.SaveChangesAsync(ct);
-        revocation.Set(settings.StaffSessionsRevokedAt);
+
+        // Revoke the stored kitchen/delivery sessions too, so the cutoff holds across instances and restarts.
+        await sessions.RevokeRolesAsync([UserRole.Cook, UserRole.Delivery], ct);
+        connections.AbortRoles([UserRole.Cook, UserRole.Delivery]);
 
         var status = await reader.ReadAsync(ct);
         await events.StaffSessionsRevokedAsync(ct);

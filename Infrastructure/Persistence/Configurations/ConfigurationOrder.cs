@@ -11,8 +11,17 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.ToTable("Orders");
         builder.HasKey(o => o.Id);
 
+        // PostgreSQL xmin as an optimistic concurrency token. Two devices/staff acting on the same
+        // order can no longer silently overwrite each other or resurrect a cancelled order.
+        // A uint row-version shadow property is recognized by Npgsql's model convention and mapped
+        // to the built-in system column, so migrations never try to create it.
+        builder.Property<uint>("xmin").IsRowVersion();
+
         builder.Property(o => o.Code).HasMaxLength(12).IsRequired();
         builder.HasIndex(o => o.Code).IsUnique();
+
+        builder.Property(o => o.IdempotencyKey).HasMaxLength(100);
+        builder.HasIndex(o => o.IdempotencyKey).IsUnique().HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
         builder.Property(o => o.CustomerName).HasMaxLength(120).IsRequired();
         builder.Property(o => o.CustomerPhone).HasMaxLength(20).IsRequired();

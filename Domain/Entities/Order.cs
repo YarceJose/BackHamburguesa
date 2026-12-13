@@ -15,6 +15,9 @@ public sealed class Order
     /// <summary>Short public code: the customer follows the order with it and writes it in the transfer description.</summary>
     public string Code { get; private set; } = null!;
 
+    /// <summary>Optional client-supplied key so a retried request never creates a duplicate order.</summary>
+    public string? IdempotencyKey { get; private set; }
+
     /// <summary>The customer is not a user: who ordered is kept only here.</summary>
     public string CustomerName { get; private set; } = null!;
     public string CustomerPhone { get; private set; } = null!;
@@ -58,7 +61,7 @@ public sealed class Order
 
     public static Order Create(string code, string customerName, string customerPhone, int? sectorId, string sectorName,
         IEnumerable<(Product Product, int Quantity)> lines, PaymentMethod paymentMethod, decimal? cashAmount,
-        int estimatedMinutes, DateTime now)
+        int estimatedMinutes, DateTime now, string? idempotencyKey = null)
     {
         if (string.IsNullOrWhiteSpace(customerName))
             throw new DomainException(ErrorCodes.CustomerNameRequired, "The customer name is required.");
@@ -70,6 +73,7 @@ public sealed class Order
         var order = new Order
         {
             Code = code,
+            IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim(),
             CustomerName = customerName.Trim(),
             CustomerPhone = customerPhone.Trim(),
             SectorId = sectorId,
@@ -109,11 +113,24 @@ public sealed class Order
 
     // ---------- Transfer payment ----------
     /// <summary>The customer uploads (or replaces) the transfer receipt.</summary>
+    /// <summary>How long a customer may replace a receipt while the admin is reviewing it.</summary>
+    private static readonly TimeSpan ReceiptReplaceWindow = TimeSpan.FromMinutes(10);
+
     public void AttachReceipt(string receiptPath, DateTime now)
     {
         if (PaymentMethod != PaymentMethod.Transfer)
             throw new DomainException(ErrorCodes.OrderNotTransfer, "This order is paid in cash.");
         Ensure(OrderStatus.AwaitingPayment, OrderStatus.PaymentReview);
+
+        // Anyone holding the order code can re-upload a better photo, but not swap the file after
+        // the admin has been looking at it for a while (unless the previous one was rejected).
+        if (Status == OrderStatus.PaymentReview
+            && PaymentRejectReason is null
+            && ReceiptUploadedAt is { } uploaded
+            && now - uploaded > ReceiptReplaceWindow)
+            throw new DomainException(ErrorCodes.ReceiptLocked,
+                "The receipt is already under review. Wait for the result before uploading another one.");
+
         ReceiptPath = receiptPath;
         ReceiptUploadedAt = now;
         PaymentRejectReason = null;

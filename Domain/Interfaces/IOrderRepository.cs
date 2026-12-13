@@ -6,6 +6,7 @@ public interface IOrderRepository
 {
     Task<Order?> GetByIdAsync(int id, CancellationToken ct);
     Task<Order?> GetByCodeAsync(string code, CancellationToken ct);
+    Task<Order?> GetByIdempotencyKeyAsync(string idempotencyKey, CancellationToken ct);
     Task<bool> CodeExistsAsync(string code, CancellationToken ct);
     /// <summary>Everything not finished: pending payment, in kitchen, out for delivery.</summary>
     Task<List<Order>> GetOpenAsync(CancellationToken ct);

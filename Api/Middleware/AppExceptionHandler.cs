@@ -18,6 +18,7 @@ public sealed class AppExceptionHandler(IProblemDetailsService problemDetails) :
             ValidationException e => (StatusCodes.Status400BadRequest, "Invalid data", e.Code),
             NotFoundException e => (StatusCodes.Status404NotFound, "Not found", e.Code),
             ConflictException e => (StatusCodes.Status409Conflict, "Conflict", e.Code),
+            ConcurrencyException e => (StatusCodes.Status409Conflict, "Conflict", e.Code),
             InvalidCredentialsException e => (StatusCodes.Status401Unauthorized, "Unauthorized", e.Code),
             ForbiddenException e => (StatusCodes.Status403Forbidden, "Forbidden", e.Code),
             BusinessRuleException e => (StatusCodes.Status422UnprocessableEntity, "Business rule violated", e.Code),

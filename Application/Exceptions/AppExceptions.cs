@@ -12,6 +12,9 @@ public sealed class NotFoundException(string code, string message) : AppExceptio
 public sealed class ConflictException(string code, string message) : AppException(code, message);
 public sealed class BusinessRuleException(string code, string message) : AppException(code, message);
 
+/// <summary>A concurrent change won the race (optimistic or database concurrency token). Clients should reload and retry.</summary>
+public sealed class ConcurrencyException(string code, string message) : AppException(code, message);
+
 public sealed class InvalidCredentialsException()
     : AppException(ErrorCodes.InvalidCredentials, "Invalid username or password.");
 

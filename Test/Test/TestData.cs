@@ -18,11 +18,12 @@ internal static class TestData
     /// <summary>Defaults: 16:00–23:00 every day, base 25 min, delay from 5 orders (+5 min each), max 20, alert 30, escalate 5, unpaid 45.</summary>
     public static StoreSettings Settings(
         bool isOpen = true, TimeOnly? opensAt = null, TimeOnly? closesAt = null, DayOfWeek[]? days = null,
-        int maxActive = 20, int alertAfter = 30, int escalateAfter = 5, int paymentTimeout = 45)
+        int maxActive = 20, int alertAfter = 30, int escalateAfter = 5, int paymentTimeout = 45,
+        int maxConcurrentUsers = 0)
     {
         var settings = StoreSettings.CreateDefault();
         settings.Update(isOpen, opensAt ?? new TimeOnly(16, 0), closesAt ?? new TimeOnly(23, 0), days ?? Enum.GetValues<DayOfWeek>(),
-            25, 5, 5, maxActive, alertAfter, escalateAfter, paymentTimeout, Now);
+            25, 5, 5, maxActive, alertAfter, escalateAfter, paymentTimeout, Now, maxConcurrentUsers);
         return settings;
     }
 }

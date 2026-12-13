@@ -28,12 +28,14 @@ public class SessionTests
     {
         var store = new FakeSessionStore();
         var events = new FakeOrderEvents();
+        var connections = new FakeConnections();
         var session = Guid.NewGuid();
 
-        await new LogoutHandler(store, events).Handle(new LogoutCommand(7, session), default);
+        await new LogoutHandler(store, events, connections).Handle(new LogoutCommand(7, session), default);
 
         Assert.Equal((7, session), Assert.Single(store.Revoked));
         Assert.Equal(session, Assert.Single(events.RevokedSessions));
+        Assert.Equal((7, session), Assert.Single(connections.AbortedSessions));
         Assert.Null(store.RevokedAll);
     }
 
@@ -45,12 +47,14 @@ public class SessionTests
         var other = Guid.NewGuid();
         var store = new FakeSessionStore { OthersToRevoke = [other] };
         var events = new FakeOrderEvents();
-        var sessions = new UserSessions(new FakeStamps(), store, events);
+        var connections = new FakeConnections();
+        var sessions = new UserSessions(store, events, connections);
 
         await sessions.RevokeOtherSessionsAsync(user.Id, current, default);
 
         Assert.Equal((user.Id, current), store.RevokeOthersArgs);
         Assert.Equal(other, Assert.Single(events.RevokedSessions));
+        Assert.Equal((user.Id, other), Assert.Single(connections.AbortedSessions));
         Assert.Null(events.RevokedUsers);
     }
 
@@ -61,15 +65,15 @@ public class SessionTests
         var before = user.SecurityStamp;
         user.ChangePassword("new-hash");
         var store = new FakeSessionStore();
-        var stamps = new FakeStamps();
         var events = new FakeOrderEvents();
-        var sessions = new UserSessions(stamps, store, events);
+        var connections = new FakeConnections();
+        var sessions = new UserSessions(store, events, connections);
 
         await sessions.RevokeIfChangedAsync(user, before, default);
 
-        Assert.Equal((user.Id, user.SecurityStamp), stamps.SetValue);
         Assert.Equal(user.Id, store.RevokedAll);
         Assert.Equal(user.Id, events.RevokedUsers);
+        Assert.Equal(user.Id, Assert.Single(connections.AbortedUsers));
     }
 
     [Fact]
@@ -78,21 +82,14 @@ public class SessionTests
         var user = Cook();
         var store = new FakeSessionStore();
         var events = new FakeOrderEvents();
-        var sessions = new UserSessions(new FakeStamps(), store, events);
+        var connections = new FakeConnections();
+        var sessions = new UserSessions(store, events, connections);
 
         await sessions.RevokeIfChangedAsync(user, user.SecurityStamp, default);
 
         Assert.Null(store.RevokedAll);
         Assert.Null(events.RevokedUsers);
-    }
-
-    private sealed class FakeStamps : IUserSessionStamps
-    {
-        public (int UserId, string Stamp)? SetValue { get; private set; }
-
-        public ValueTask<string?> GetAsync(int userId, CancellationToken ct) => ValueTask.FromResult<string?>(null);
-
-        public void Set(int userId, string stamp) => SetValue = (userId, stamp);
+        Assert.Empty(connections.AbortedUsers);
     }
 
     private sealed class FakeSessionStore : IUserSessionStore
@@ -101,8 +98,9 @@ public class SessionTests
         public List<(int UserId, Guid SessionId)> Revoked { get; } = [];
         public (int UserId, Guid KeepSessionId)? RevokeOthersArgs { get; private set; }
         public int? RevokedAll { get; private set; }
+        public IReadOnlyCollection<UserRole>? RevokedRoles { get; private set; }
 
-        public Task StartAsync(Guid sessionId, int userId, string? device, string? ip, DateTime expiresAt, CancellationToken ct) =>
+        public Task StartAsync(Guid sessionId, int userId, UserRole role, string? device, string? ip, DateTime expiresAt, CancellationToken ct) =>
             Task.CompletedTask;
 
         public ValueTask<bool> IsActiveAsync(int userId, Guid sessionId, CancellationToken ct) =>
@@ -125,6 +123,27 @@ public class SessionTests
             RevokedAll = userId;
             return Task.CompletedTask;
         }
+
+        public Task RevokeRolesAsync(IReadOnlyCollection<UserRole> roles, CancellationToken ct)
+        {
+            RevokedRoles = roles;
+            return Task.CompletedTask;
+        }
+
+        public Task<int> PurgeAsync(DateTime cutoff, CancellationToken ct) => Task.FromResult(0);
+    }
+
+    private sealed class FakeConnections : ISessionConnectionRegistry
+    {
+        public List<(int UserId, Guid SessionId)> AbortedSessions { get; } = [];
+        public List<int> AbortedUsers { get; } = [];
+        public IReadOnlyCollection<UserRole>? AbortedRoles { get; private set; }
+
+        public void AbortSession(int userId, Guid sessionId) => AbortedSessions.Add((userId, sessionId));
+
+        public void AbortUser(int userId) => AbortedUsers.Add(userId);
+
+        public void AbortRoles(IReadOnlyCollection<UserRole> roles) => AbortedRoles = roles;
     }
 
     private sealed class FakeOrderEvents : IOrderEvents

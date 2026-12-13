@@ -1,11 +1,10 @@
 namespace Application.Abstractions;
 
 /// <summary>
-/// In-memory copy of <c>StoreSettings.StaffSessionsRevokedAt</c>, read on every authenticated request
-/// without hitting the database. Updated when the admin closes the day.
+/// <c>StoreSettings.StaffSessionsRevokedAt</c>, read from the database on every authenticated request
+/// so all instances agree immediately after "Cerrar jornada" (no in-memory cache to go stale).
 /// </summary>
 public interface ISessionRevocation
 {
-    DateTime? StaffSessionsRevokedAt { get; }
-    void Set(DateTime? revokedAt);
+    Task<DateTime?> GetStaffSessionsRevokedAtAsync(CancellationToken ct);
 }

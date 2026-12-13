@@ -15,6 +15,7 @@ using Infrastructure;
 using Infrastructure.Persistence.Seed;
 using Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -38,6 +39,19 @@ public partial class Program
             Log.Information("BackHamburguesa API starting...");
 
             var builder = WebApplication.CreateBuilder(args);
+
+            // Render/hosting dashboards often expose flat names (JWT_KEY); accept them as aliases
+            // without overriding the canonical Jwt__Key / appsettings values.
+            var envAliases = new Dictionary<string, string?>();
+            void MapAlias(string envName, string configKey)
+            {
+                if (!string.IsNullOrWhiteSpace(builder.Configuration[configKey])) return;
+                var value = Environment.GetEnvironmentVariable(envName);
+                if (!string.IsNullOrWhiteSpace(value)) envAliases[configKey] = value;
+            }
+            MapAlias("JWT_KEY", "Jwt:Key");
+            MapAlias("JWT_EXPIRATION_MINUTES", "Jwt:ExpirationMinutes");
+            if (envAliases.Count > 0) builder.Configuration.AddInMemoryCollection(envAliases);
 
             builder.Host.UseSerilog((context, services, configuration) =>
             {
@@ -116,12 +130,15 @@ public partial class Program
             builder.Services.AddSignalR()
                 .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
             builder.Services.AddScoped<IOrderEvents, OrderEventsPublisher>();
+            builder.Services.AddSingleton<SessionConnectionRegistry>();
+            builder.Services.AddSingleton<ISessionConnectionRegistry>(sp => sp.GetRequiredService<SessionConnectionRegistry>());
             builder.Services.AddHostedService<OrderMaintenanceWorker>();
+            builder.Services.AddHostedService<SessionCleanupWorker>();
 
             // --- Authentication: JWT for staff, API key for n8n ---
+            // JwtOptions is validated on start (see AddInfrastructure) so a missing/short key fails fast
+            // in production without breaking design-time tooling (dotnet ef).
             var jwt = builder.Configuration.GetSection(JwtOptions.Section).Get<JwtOptions>() ?? new JwtOptions();
-            if (jwt.Key.Length < 32)
-                throw new InvalidOperationException("Jwt:Key is missing or shorter than 32 characters.");
 
             builder.Services
                 .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -158,9 +175,10 @@ public partial class Program
 
                             // "Cerrar jornada" invalidates kitchen and delivery tokens issued before it (admin is never affected)
                             var revocation = services.GetRequiredService<ISessionRevocation>();
+                            var revokedAt = await revocation.GetStaffSessionsRevokedAtAsync(context.HttpContext.RequestAborted);
                             if (context.SecurityToken is JsonWebToken token
                                 && Enum.TryParse<UserRole>(claims?.FindFirst("role")?.Value, out var role)
-                                && OrderTiming.IsSessionRevoked(role, token.IssuedAt, revocation.StaffSessionsRevokedAt))
+                                && OrderTiming.IsSessionRevoked(role, token.IssuedAt, revokedAt))
                             {
                                 context.Fail("Session closed by the administrator.");
                                 return;
@@ -213,16 +231,23 @@ public partial class Program
                     .AddAuthenticationSchemes(ApiKeyAuthenticationHandler.SchemeName)
                     .RequireAuthenticatedUser());
 
-            // --- Rate limiting: sign-in and public orders, per IP ---
+            // Both Render and the Docker healthcheck sit behind a reverse proxy: without this every
+            // client looks like the same "remote IP" and the per-IP rate limits throttle everyone at once.
+            builder.Services.Configure<ForwardedHeadersOptions>(options =>
+            {
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                options.ForwardLimit = 1;
+                options.KnownNetworks.Clear();
+                options.KnownProxies.Clear();
+            });
+
+            // --- Rate limiting: sign-in, public orders and tracking, per IP ---
             builder.Services.AddRateLimiter(o =>
             {
                 o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-                foreach (var policy in new[] { RateLimits.Auth, RateLimits.Orders })
-                {
-                    o.AddPolicy(policy, ctx => RateLimitPartition.GetFixedWindowLimiter(
-                        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
-                }
+                AddPerIpPolicy(o, RateLimits.Auth, 10);
+                AddPerIpPolicy(o, RateLimits.Orders, 10);
+                AddPerIpPolicy(o, RateLimits.Tracking, 30);
             });
 
             // --- CORS for Front-Hamburguesa ---
@@ -253,6 +278,11 @@ public partial class Program
             }
 
             // --- Pipeline (order matters) ---
+            // Forwarded headers must run before anything that reads the scheme or client IP
+            // (rate limiter, authentication, HSTS).
+            app.UseForwardedHeaders();
+            if (!app.Environment.IsDevelopment()) app.UseHsts();
+
             // The exception handler goes first so request logging
             // sees the exception and logs it with the request context.
             app.UseExceptionHandler();
@@ -271,14 +301,6 @@ public partial class Program
                     options.RoutePrefix = "swagger";
                 });
             }
-
-            var configuredKey = builder.Configuration["Jwt:Key"];
-
-            Log.Information(
-                "JWT diagnostic: Configuration key exists: {Exists}, Length: {Length}",
-                !string.IsNullOrWhiteSpace(configuredKey),
-                configuredKey?.Length ?? 0
-            );
 
             app.UseCors(FrontCorsPolicy);
             app.UseRateLimiter();
@@ -301,6 +323,15 @@ public partial class Program
             await Log.CloseAndFlushAsync();
         }
     }
+
+    private static void AddPerIpPolicy(RateLimiterOptions options, string name, int permitLimit) =>
+        options.AddPolicy(name, ctx => RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permitLimit,
+                Window = TimeSpan.FromMinutes(1)
+            }));
 
     private static int UnknownCommand(string command)
     {
